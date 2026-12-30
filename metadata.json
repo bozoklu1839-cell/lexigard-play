@@ -1,0 +1,6 @@
+{
+  "name": "KROMAX — Taktik Blok ve Sinerji Bulmacası",
+  "description": "Block Blast, Royal Match ve Balatro mekaniklerini birleştiren yeni nesil roguelike blok yerleştirme, renk zinciri ve tılsım sinerjisi bulmaca oyunu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

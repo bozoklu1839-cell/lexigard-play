@@ -1,0 +1,172 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Pillar 2: Validation Blueprint for LeaderboardEntry (Synced with firebase-blueprint.json)
+    function isValidLeaderboardEntry(data, expectedMode) {
+      return data.keys().hasAll([
+          'uid',
+          'playerName',
+          'mode',
+          'dateKey',
+          'score',
+          'stage',
+          'maxCombo',
+          'bestSingleMove',
+          'linesCleared',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'playerName',
+          'mode',
+          'dateKey',
+          'score',
+          'stage',
+          'maxCombo',
+          'bestSingleMove',
+          'linesCleared',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.playerName is string
+        && data.playerName.size() >= 2
+        && data.playerName.size() <= 24
+        && data.playerName.matches('^[a-zA-Z0-9çğıöşüÇĞİÖŞÜ ._\\-]+$')
+        && data.mode is string
+        && data.mode == expectedMode
+        && data.dateKey is string
+        && data.dateKey.size() >= 3
+        && data.dateKey.size() <= 10
+        && data.dateKey.matches('^(all|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
+        && (expectedMode == 'daily' ? data.dateKey != 'all' : data.dateKey == 'all')
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 10000000
+        && data.stage is int
+        && data.stage >= 1
+        && data.stage <= 999
+        && data.maxCombo is int
+        && data.maxCombo >= 0
+        && data.maxCombo <= 500
+        && data.bestSingleMove is int
+        && data.bestSingleMove >= 0
+        && data.bestSingleMove <= 10000000
+        && data.linesCleared is int
+        && data.linesCleared >= 0
+        && data.linesCleared <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScoreUpdate() {
+      return incoming().uid == existing().uid
+        && incoming().mode == existing().mode
+        && incoming().dateKey == existing().dateKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().score >= existing().score
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerName',
+          'score',
+          'stage',
+          'maxCombo',
+          'bestSingleMove',
+          'linesCleared',
+          'updatedAt'
+        ]);
+    }
+
+    match /leaderboard_campaign/{entryId} {
+      allow get: if isValidId(entryId) && existing().score >= 0 && existing().score <= 10000000;
+      allow list: if existing().score >= 0 && existing().score <= 10000000;
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming(), 'campaign')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming(), 'campaign')
+        && isValidScoreUpdate();
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && existing().uid == request.auth.uid;
+    }
+
+    match /leaderboard_daily/{entryId} {
+      allow get: if isValidId(entryId) && existing().score >= 0 && existing().score <= 10000000;
+      allow list: if existing().score >= 0 && existing().score <= 10000000;
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == (request.auth.uid + '_' + incoming().dateKey)
+        && isValidLeaderboardEntry(incoming(), 'daily')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == (request.auth.uid + '_' + existing().dateKey)
+        && isValidLeaderboardEntry(incoming(), 'daily')
+        && isValidScoreUpdate();
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == (request.auth.uid + '_' + existing().dateKey)
+        && existing().uid == request.auth.uid;
+    }
+
+    match /leaderboard_endless/{entryId} {
+      allow get: if isValidId(entryId) && existing().score >= 0 && existing().score <= 10000000;
+      allow list: if existing().score >= 0 && existing().score <= 10000000;
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming(), 'endless')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && isValidLeaderboardEntry(incoming(), 'endless')
+        && isValidScoreUpdate();
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && existing().uid == request.auth.uid;
+    }
+  }
+}
